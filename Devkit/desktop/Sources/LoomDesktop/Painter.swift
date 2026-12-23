@@ -95,21 +95,17 @@ final class Painter {
         return made
     }
 
-    func forEachShown(_ e: Element, backwards: Bool = false, _ body: (Element, Look) -> Bool) {
+    func forEachShown(_ e: Element, _ body: (Element, Look) -> Void) {
         let children = e.children
         guard !e.isPager, !children.contains(where: { look($0).raised }) else {
-            let sorted = Self.children(e)
-            for i in sorted.indices {
-                let c = sorted[backwards ? sorted.count - 1 - i : i]
-                if !body(c, look(c)) { return }
-            }
+            for c in Self.children(e) { body(c, look(c)) }
             return
         }
         let chooses = e.kind == .fits || e.kind.isTransparent && e.layoutParentKind == .fits
-        for i in children.indices {
-            let c = children[backwards ? children.count - 1 - i : i], look = look(c)
+        for c in children {
+            let look = look(c)
             if look.skipped || chooses && !e.hostsChosenAlternative(c) { continue }
-            if !body(c, look) { return }
+            body(c, look)
         }
     }
 
@@ -156,10 +152,7 @@ final class Painter {
             if e === reorder.container { gap(reorder, canvas) }
             if e === reorder.loop { return drawRows(reorder, canvas, visible) }
         }
-        forEachShown(e) { child, look in
-            draw(child, look, canvas, visible)
-            return true
-        }
+        forEachShown(e) { draw($0, $1, canvas, visible) }
     }
 
     private func drawRows(_ reorder: Reorder, _ canvas: Canvas, _ visible: Area) {
@@ -172,7 +165,6 @@ final class Painter {
                 slid.t = canvas.t.moved(Double(shift.x), Double(shift.y))
                 draw(row, look, slid, visible)
             }
-            return true
         }
     }
 
@@ -289,7 +281,6 @@ final class Painter {
                     let radius = shown?.radii.clamped(frame.size) ?? look.radii(child, frame.size)
                     holes.append(MediaDust.Hole(rect: rect, radii: radius))
                 }
-                return true
             }
         }
         collect(e)

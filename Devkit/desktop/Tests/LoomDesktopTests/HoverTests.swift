@@ -42,6 +42,19 @@ final class HoverTests: XCTestCase {
         XCTAssertEqual(events, ["left true 90 10", "left false 120 20", "right true 20 20", "right false 30 -30"])
     }
 
+    func testARaisedViewTakesTheHoverFromLaterSiblings() throws {
+        let screen = try open("""
+        ZStack {
+            Rect().frame(width: 100, height: 100).onHover { emit("back", hovering) }
+            Rect().frame(width: 40, height: 40).zIndex(1).onHover { emit("raised", hovering) }
+            Rect().frame(width: 60, height: 60).onHover { emit("front", hovering) }
+        }
+        .frame(width: 200, height: 200)
+        """)
+        for x in [100.0, 125, 145, 170] { screen.move(CGPoint(x: x, y: 100), held: false) }
+        XCTAssertEqual(events, ["raised true", "raised false", "front true", "front false", "back true", "back false"])
+    }
+
     func testARemovedViewReportsTheLastPointItSaw() throws {
         let screen = try open("""
         state shown = true
