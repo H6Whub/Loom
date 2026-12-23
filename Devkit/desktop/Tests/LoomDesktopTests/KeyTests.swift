@@ -19,6 +19,11 @@ final class KeyTests: XCTestCase {
         return screen
     }
 
+    private func element(_ id: String, in screen: Screen) -> Element? {
+        func find(_ e: Element) -> Element? { e.style.id == id ? e : e.children.lazy.compactMap(find).first }
+        return find(screen.runtime.root)
+    }
+
     private func open(_ source: String) throws -> Screen {
         show(try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:]))
     }
@@ -194,7 +199,7 @@ final class KeyTests: XCTestCase {
             Pager(selection: $page) { \(list).id("other"); \(list).id("shown") }.frame(width: 200, height: 80)
         }
         """)
-        let shown = try XCTUnwrap(screen.element(withId: "shown")), other = try XCTUnwrap(screen.element(withId: "other"))
+        let shown = try XCTUnwrap(element("shown", in: screen)), other = try XCTUnwrap(element("other", in: screen))
         screen.move(CGPoint(x: 100, y: 10), held: false)
         for (key, offset) in [("pagedown", 56), ("pagedown", 112), ("pageup", 56), ("space", 112), ("home", 0), ("end", 920)] as [(String, CGFloat)] {
             _ = try press(key)
@@ -207,7 +212,7 @@ final class KeyTests: XCTestCase {
         let screen = try open("""
         VStack { ScrollView { List(spacing: 0) { for row in range(100) key row { Rect().frame(width: 200, height: 10) } } }.contentInsets(top: 20, bottom: 10).id("list").frame(width: 200, height: 100) }
         """)
-        let list = try XCTUnwrap(screen.element(withId: "list")), start = list.scrollOffset.y
+        let list = try XCTUnwrap(element("list", in: screen)), start = list.scrollOffset.y
         _ = try press("pagedown")
         XCTAssertEqual(list.scrollOffset.y - start, 46)
     }
