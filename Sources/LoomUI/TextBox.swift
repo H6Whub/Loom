@@ -131,7 +131,7 @@ final class TextBox {
     var gpuiText: GPUITextNote?
     var gpuiPlaced: GPUIText.Placed?
     #endif
-    var piece: (from: Int, to: Int)?
+    var piece: TextPieceRange?
     var pieceSource: UInt64 = 0
 
     var glyphInk: CGColor?? = .none

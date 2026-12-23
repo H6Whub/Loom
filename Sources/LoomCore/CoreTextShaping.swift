@@ -196,4 +196,32 @@ extension LoomTypesetter.Breaker: LoomLineBreaking, LoomFlowBreaking {
         LoomTypesetter.truncate(line, maxWidth: maxWidth, reserve: reserve, truncation: truncation, token: token)
     }
 }
+
+extension CTLine {
+    package var glyphRuns: [CTRun] { runs }
+}
+
+extension CTRun: LoomGlyphRun {
+    package var isRightToLeft: Bool { CTRunGetStatus(self).contains(.rightToLeft) }
+    package var isToken: Bool { attributes[CTLine.tokenKey.rawValue as NSString] != nil }
+    package var attributes: NSDictionary { CTRunGetAttributes(self) as NSDictionary }
+
+    package var glyphs: [LoomRunGlyph] {
+        let count = CTRunGetGlyphCount(self)
+        guard count > 0 else { return [] }
+        let all = CFRange(location: 0, length: 0)
+        var indices = [CFIndex](repeating: 0, count: count)
+        var positions = [CGPoint](repeating: .zero, count: count)
+        var advances = [CGSize](repeating: .zero, count: count)
+        CTRunGetStringIndices(self, all, &indices)
+        CTRunGetPositions(self, all, &positions)
+        CTRunGetAdvances(self, all, &advances)
+        return (0 ..< count).map { LoomRunGlyph(index: indices[$0], x: positions[$0].x, advance: advances[$0].width) }
+    }
+
+    package func draw(in context: CGContext, at baseline: CGPoint, glyphs: Range<Int>? = nil) {
+        context.textPosition = baseline
+        CTRunDraw(self, context, CFRange(location: glyphs?.lowerBound ?? 0, length: glyphs?.count ?? 0))
+    }
+}
 #endif
