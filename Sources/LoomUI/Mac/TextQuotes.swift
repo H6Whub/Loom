@@ -1,5 +1,4 @@
 import Foundation
-import CoreText
 import LoomCore
 
 struct TextQuote {
@@ -9,7 +8,7 @@ struct TextQuote {
     var tertiary: CGColor?
     var icon: CGImage?
     var code = false
-    var header: CTLine?
+    var header: LoomShapedLine?
     var headerText: String?
     var headerAscent: CGFloat = 0
     var headerHeight: CGFloat = 0
@@ -26,10 +25,10 @@ extension TextSystem {
     static let quoteHeaderBar: CGFloat = 22
     static let quoteHeaderInset: CGFloat = 8
 
-    static func quotedLines(_ breaker: LoomTypesetter.Breaker, text: NSAttributedString, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: LoomCoreTextBackend.Style, font: FontSpec, theme: LoomTheme) -> (lines: [CTLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, boxes: [TextQuote], source: CTLine?) {
+    static func quotedLines(_ breaker: LoomTypesetter.Breaker, text: NSAttributedString, width: CGFloat, limit: Int, quotes: [(range: NSRange, quote: LoomQuote)], lineHeight: CGFloat, spacing: CGFloat, truncation: Int, attrs: LoomCoreTextBackend.Style, font: FontSpec, theme: LoomTheme) -> (lines: [LoomShapedLine], origins: [CGPoint], width: CGFloat, height: CGFloat, truncated: Bool, boxes: [TextQuote], source: LoomShapedLine?) {
         let headers = quoteHeaderLines(quotes, font: font, theme: theme)
         let lift = attrs.font.map { LoomTextBaseline.lift($0, lineHeight: lineHeight, spacing: spacing) } ?? 0
-        let mode: CTLineTruncationType = truncation == 1 ? .middle : (truncation == 2 ? .start : .end)
+        let mode: LoomLineTruncation = truncation == 1 ? .middle : (truncation == 2 ? .start : .end)
         let layout = TextQuoteLayout(breaker, length: breaker.length, width: width, limit: limit, quotes: quotes, headerWidths: headers.map { $0?.width },
                                      lineHeight: lineHeight, spacing: spacing, lift: lift, clips: truncation == Int(TextKey.clip)) { start, original in
             LoomTypesetter.paragraphEndLine(text, from: start, maxWidth: width, truncation: mode) { attrs.truncationToken }.map { ($0, true) }
@@ -44,7 +43,7 @@ extension TextSystem {
         return (layout.lines, layout.origins, layout.width, layout.height, layout.truncated, boxes, layout.source)
     }
 
-    static func quoteHeaderLines(_ quotes: [(range: NSRange, quote: LoomQuote)], font: FontSpec, theme: LoomTheme) -> [(line: CTLine, width: CGFloat, ascent: CGFloat, height: CGFloat)?] {
+    static func quoteHeaderLines(_ quotes: [(range: NSRange, quote: LoomQuote)], font: FontSpec, theme: LoomTheme) -> [(line: LoomShapedLine, width: CGFloat, ascent: CGFloat, height: CGFloat)?] {
         guard quotes.contains(where: { $0.quote.header != nil }) else { return Array(repeating: nil, count: quotes.count) }
         var spec = font
         spec.weight = "medium"
@@ -52,8 +51,8 @@ extension TextSystem {
         return quotes.map { entry in
             guard let title = entry.quote.header, !title.isEmpty else { return nil }
             let line = LoomCoreTextBackend.line(title, font: font, ink: theme.color(entry.quote.color, default: "accent"))
-            let ascent = CTFontGetAscent(font), descent = CTFontGetDescent(font)
-            return (line, ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))), ascent, ceil(ascent + descent))
+            let ascent = font.lineAscent, descent = font.lineDescent
+            return (line, ceil(line.metrics.width), ascent, ceil(ascent + descent))
         }
     }
 }
@@ -80,14 +79,12 @@ extension TextBox {
                 ctx.fillPath()
                 ctx.saveGState()
                 ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-                ctx.textPosition = CGPoint(x: bar.minX + TextSystem.quoteHeaderInset, y: bar.minY + floor((bar.height - q.headerHeight) / 2) - 1 + ceil(q.headerAscent))
-                CTLineDraw(line, ctx)
+                line.draw(in: ctx, at: TextQuoteShape.headerOrigin(in: bar, inset: TextSystem.quoteHeaderInset, ascent: q.headerAscent, height: q.headerHeight))
                 ctx.restoreGState()
             }
             if let icon = q.icon {
                 let size = CGSize(width: CGFloat(icon.width) / imageScale, height: CGFloat(icon.height) / imageScale)
-                let rect = q.headerFrame.map { bar in CGRect(origin: CGPoint(x: bar.maxX - 3 - size.width, y: bar.minY + (bar.height - size.height) / 2), size: size) }
-                    ?? CGRect(origin: CGPoint(x: frame.maxX - 4 - size.width, y: frame.minY + 4), size: size)
+                let rect = TextQuoteShape.iconFrame(size: size, in: frame, header: q.headerFrame)
                 ctx.saveGState()
                 ctx.translateBy(x: rect.midX, y: rect.midY)
                 ctx.scaleBy(x: 1, y: -1)
@@ -118,10 +115,8 @@ public extension LoomHostTextLayout {
             ctx.fill(bar)
             return
         }
-        let monochrome = abs(secondary.alpha - 0.2) < 0.001
-        let dashHeight: CGFloat = tertiary != nil ? 6 : 9
-        let dashOffset: CGFloat = tertiary != nil ? (monochrome ? -2 : 0) : (monochrome ? -4 : 5)
-        if monochrome {
+        let shape = TextQuoteDashes(secondaryAlpha: secondary.alpha, hasTertiary: tertiary != nil)
+        if shape.isMonochrome {
             ctx.setFillColor(tint.copy(alpha: tint.alpha * 0.2) ?? tint)
             ctx.fill(bar)
             ctx.setFillColor(tint)
@@ -131,17 +126,13 @@ public extension LoomHostTextLayout {
             ctx.setFillColor(secondary)
         }
         func dashes() {
-            ctx.translateBy(x: frame.minX, y: frame.minY + dashOffset)
-            var offset: CGFloat = 0
-            while offset < frame.height {
-                ctx.move(to: CGPoint(x: 0, y: 3))
-                ctx.addLine(to: CGPoint(x: lineWidth, y: 0))
-                ctx.addLine(to: CGPoint(x: lineWidth, y: dashHeight))
-                ctx.addLine(to: CGPoint(x: 0, y: dashHeight + 3))
+            ctx.translateBy(x: frame.minX, y: frame.minY + shape.offset)
+            let corners = shape.corners(width: lineWidth)
+            for _ in 0..<TextQuoteDashes.count(filling: frame.height) {
+                ctx.addLines(between: corners)
                 ctx.closePath()
                 ctx.fillPath()
-                ctx.translateBy(x: 0, y: 18)
-                offset += 18
+                ctx.translateBy(x: 0, y: TextQuoteDashes.step)
             }
         }
         ctx.saveGState()
@@ -149,8 +140,8 @@ public extension LoomHostTextLayout {
         ctx.restoreGState()
         if let tertiary {
             ctx.saveGState()
-            ctx.translateBy(x: 0, y: dashHeight)
-            ctx.setFillColor(monochrome ? (tint.copy(alpha: 0.4) ?? tint) : tertiary)
+            ctx.translateBy(x: 0, y: shape.height)
+            ctx.setFillColor(shape.isMonochrome ? (tint.copy(alpha: 0.4) ?? tint) : tertiary)
             dashes()
             ctx.restoreGState()
         }
